@@ -48,7 +48,7 @@ class MyTeamConfig(AgentConfigBase):
 
     type: Literal["myteam"] = "myteam"
     version: str = "0.3.21"
-    pi_version: str = "0.74.0"
+    pi_version: str = "1.6.0"
     python: str = "python"
     backend: Literal["pi"] = "pi"
     workflow_dir: Path = Path("configs/workflows/myteam/example")
@@ -207,10 +207,10 @@ class MyTeamAgent(Agent):
         (self._bundle_dir / "workflow.json").write_text(
             provenance.model_dump_json(indent=2), encoding="utf-8"
         )
-        shutil.copy2(
-            Path(__file__).with_name("scb_myteam.py"),
-            self._bundle_dir / "scb_myteam.py",
-        )
+        for name in ("scb_myteam.py", "usage_telemetry.ts"):
+            shutil.copy2(
+                Path(__file__).with_name(name), self._bundle_dir / name
+            )
         state = root / "state"
         state.mkdir(mode=0o777)
         state.chmod(0o777)
@@ -423,9 +423,8 @@ class MyTeamAgent(Agent):
                 path / "workflow",
                 dirs_exist_ok=True,
             )
-            shutil.copy2(
-                self._bundle_dir / "workflow.json", path / "workflow.json"
-            )
+            for name in ("workflow.json", "usage_telemetry.ts"):
+                shutil.copy2(self._bundle_dir / name, path / name)
 
     def cleanup(self) -> None:
         try:

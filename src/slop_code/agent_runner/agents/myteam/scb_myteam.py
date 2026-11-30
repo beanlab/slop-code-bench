@@ -221,7 +221,12 @@ def _native_session_options(
 ) -> Path:
     """Keep native logs visible during a call, including before failure."""
     extra_args = list(kwargs.get("extra_args") or ())
-    reserved = {"--no-session", "--session", "--session-dir"}
+    reserved = {
+        "--no-session",
+        "--session",
+        "--session-dir",
+        "--scb-usage-telemetry",
+    }
     if any(str(arg).split("=", 1)[0] in reserved for arg in extra_args):
         _fail(
             request,
@@ -243,7 +248,17 @@ def _native_session_options(
                 kwargs["session_id"] = str(path)
                 native_path = path
                 break
-    kwargs["extra_args"] = [*extra_args, "--session-dir", str(invocation)]
+    telemetry = _artifacts_dir(request) / "usage_telemetry"
+    telemetry.mkdir(exist_ok=True)
+    kwargs["extra_args"] = [
+        *extra_args,
+        "--session-dir",
+        str(invocation),
+        "--extension",
+        str(Path(__file__).with_name("usage_telemetry.ts")),
+        "--scb-usage-telemetry",
+        str(telemetry / f"{invocation.name}.jsonl"),
+    ]
     return native_path
 
 

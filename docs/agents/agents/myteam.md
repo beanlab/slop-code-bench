@@ -7,14 +7,15 @@ The default `configs/agents/myteam.yaml` uses a single-session example; the
 `configs/agents/myteam_design_implement_review.yaml` config selects a simple
 three-session design, implementation, and review workflow.
 
-The initial integration targets myteam `0.3.21` and PI `0.74.0`.
+The default integration pins myteam `0.3.21` and PI `1.6.0`.
+PI requires Node.js 22.19.0 or newer; the Docker base provides Node.js 22.21.1.
 
 ## Configuration
 
 ```yaml
 type: myteam
 version: "0.3.21"
-pi_version: "0.74.0"
+pi_version: "1.6.0"
 python: python
 workflow_dir: configs/workflows/myteam/example
 workflow_entrypoint: solve.py
@@ -176,6 +177,42 @@ The helper records session results, including transcripts and raw usage, in
 the benchmark. Resumed native sessions report cumulative usage; the integration
 subtracts earlier recorded totals rather than charging the same tokens twice.
 
+### Reasoning-token telemetry
+
+Managed PI sessions load the bundled `usage_telemetry.ts` extension explicitly
+(requires PI 1.6.0 or newer). It observes provider usage events and preserves
+reported reasoning counts on finalized assistant messages as `usage.reasoning`.
+Myteam's existing parser reads that field into `reasoning_output_tokens`, and
+the normal resume-delta accounting handles it alongside the other token counts.
+PI 1.6.0 also supplies native reasoning counts for supported providers; the
+extension leaves those intact when no raw breakdown is available.
+
+The extension recognizes OpenAI Chat Completions and Responses reasoning usage
+(including compatible APIs), and Google thought-token usage. It does not
+estimate counts from thinking text. Reasoning tokens are a subset of output:
+output totals, total tokens, and costs are not increased by these counts.
+
+`usage_telemetry/<invocation-id>.jsonl` contains one usage-only audit record per
+finalized assistant reply. Repeated cumulative stream snapshots replace rather
+than add to one another, and response IDs separate replies and retries. Each
+managed invocation, including a resumed session, gets its own artifact. These
+records are not another source of additive usage; benchmark totals come from
+the native session parser. The loaded extension is also saved in checkpoint
+artifacts for reproducibility.
+
+`provider_reasoning_output_tokens` is `null` when the provider did not expose a
+usable separate count, and `0` for an explicit zero. `reasoning_output_tokens`
+contains the effective native-message count, or `null` if unavailable;
+`reasoning_source` identifies `provider`, `pi`, or `unavailable`. PI can normalize
+an absent provider count to zero, so a `pi` zero is not proof of zero reasoning.
+The benchmark's existing numeric summary still defaults missing counts to zero.
+The audit records never contain prompts, response text, raw events, or keys.
+They cover finalized assistant replies, not auxiliary calls such as compaction,
+and an interrupted reply may have no audit record. Artifact write failures are
+nonfatal and do not prevent native reasoning accounting.
+
+### Other artifacts and limits
+
 Checkpoint artifacts include available session records and captured process
 output. Artifacts are retained when a workflow fails, times out, or is
 interrupted. Captured stdout and stderr are written incrementally, so output
@@ -219,6 +256,17 @@ checks. Workflows must use `scb_myteam.run_agent` for this MVP.
 Run optional installed-package smoke tests by setting `SCB_MYTEAM_TEST_PYTHON`
 to an interpreter containing myteam. These exercise the real supervisor and
 nested workflows without contacting a model provider.
+
+To smoke-test the real PI extension against a local fake API (no credentials
+or external model calls), set `SCB_PI_TEST_BINARY` to a PI 1.6.0+ executable:
+
+```bash
+SCB_PI_TEST_BINARY=/path/to/pi uv run pytest -q \\
+  tests/agent_runner/agents/myteam_telemetry_integration_test.py
+```
+
+The extension's event-host unit tests require Node.js 22.19.0 or newer and skip
+when it is unavailable.
 
 ## Resuming an interrupted run
 

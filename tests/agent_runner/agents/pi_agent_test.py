@@ -205,7 +205,7 @@ class TestPiConfig:
         config = build_agent_config(data)
         assert isinstance(config, PiConfig)
         assert config.type == "pi"
-        assert config.version == "0.74.0"
+        assert config.version == "1.6.0"
 
     def test_get_docker_file_renders_version(
         self, mock_cost_limits: AgentCostLimits

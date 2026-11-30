@@ -150,6 +150,10 @@ def test_artifacts_preserve_staged_workflow_after_source_changes(
         saved = tmp_path / "workflow-artifacts"
         agent.save_artifacts(saved)
         assert (saved / "workflow" / "solve.py").is_file()
+        assert (saved / "usage_telemetry.ts").read_bytes() == (
+            Path(__file__).parents[3]
+            / "src/slop_code/agent_runner/agents/myteam/usage_telemetry.ts"
+        ).read_bytes()
         assert (saved / "workflow" / "prompt.txt").read_text() == (
             "Original instructions"
         )
@@ -171,6 +175,8 @@ def test_yaml_config_loads_through_registry() -> None:
     path = Path("configs/agents/myteam.yaml")
     config = build_agent_config(yaml.safe_load(path.read_text()))
     assert isinstance(config, MyTeamConfig)
+    assert config.pi_version == "1.6.0"
+    assert MyTeamConfig.model_fields["pi_version"].default == "1.6.0"
 
 
 @pytest.mark.parametrize(
@@ -460,6 +466,10 @@ def test_usage_and_artifacts_survive_workflow_completion_or_failure(
         assert agent.usage.cost == 0.25
         assert agent.usage.net_tokens.input == 100
         assert agent.usage.net_tokens.cache_read == 20
+        assert agent.usage.net_tokens.output == 10
+        assert agent.usage.net_tokens.reasoning == 2
+        assert agent.usage.net_tokens.total == 110
+        assert agent.usage_by_agent["pi/1"].tokens.reasoning == 2
         assert agent.usage_by_agent["pi/1"].cost == 0.25
         saved = tmp_path / "saved"
         agent.save_artifacts(saved)
@@ -500,6 +510,7 @@ def test_docker_mounts_keep_workflow_and_artifacts_outside_workspace(
         bundle, bundle_mount = by_mode["ro"]
         assert (Path(bundle) / "workflow/solve.py").is_file()
         assert (Path(bundle) / "scb_myteam.py").is_file()
+        assert (Path(bundle) / "usage_telemetry.ts").is_file()
         assert Path(bundle_mount["bind"]).is_absolute()
         state, _ = by_mode["rw"]
         assert (Path(state) / "artifacts").is_dir()

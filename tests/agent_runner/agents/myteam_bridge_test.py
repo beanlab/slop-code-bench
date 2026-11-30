@@ -22,6 +22,7 @@ class FakeResult:
     session_id: str | None = "native-session"
     cost: float = 0.5
     input_tokens: int = 100
+    reasoning_tokens: int = 2
     exit_code: int = 0
 
     def to_jsonable(self) -> dict[str, Any]:
@@ -36,7 +37,7 @@ class FakeResult:
                     "input_tokens": self.input_tokens,
                     "cached_input_tokens": 20,
                     "output_tokens": 10,
-                    "reasoning_output_tokens": 2,
+                    "reasoning_output_tokens": self.reasoning_tokens,
                     "total_tokens": self.input_tokens + 10,
                     "estimated_cost": self.cost,
                 }
@@ -125,6 +126,16 @@ def test_task_and_headless_defaults_reach_native_agent(
     assert Path(options[1]).is_relative_to(
         Path(workflow_request["artifacts_dir"]) / "native_sessions"
     )
+    assert options[2:4] == [
+        "--extension",
+        str(Path(scb_myteam.__file__).with_name("usage_telemetry.ts")),
+    ]
+    assert options[4] == "--scb-usage-telemetry"
+    telemetry = Path(options[5])
+    assert telemetry.parent == (
+        Path(workflow_request["artifacts_dir"]) / "usage_telemetry"
+    )
+    assert telemetry.stem == Path(options[1]).name
     assert calls == [
         {
             "prompt": workflow_request["task"],
@@ -150,6 +161,7 @@ def test_task_and_headless_defaults_reach_native_agent(
         {"extra_args": ["--no-session"]},
         {"extra_args": ["--session-dir=/elsewhere"]},
         {"extra_args": ["--session", "elsewhere.jsonl"]},
+        {"extra_args": ["--scb-usage-telemetry=/elsewhere"]},
     ],
 )
 def test_unsupported_sessions_fail_before_launch(
@@ -166,9 +178,12 @@ def test_unsupported_sessions_fail_before_launch(
 def test_resume_accounts_only_for_new_tokens_and_cost(
     workflow_request: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _fake_myteam(
+    calls = _fake_myteam(
         monkeypatch,
-        [FakeResult(), FakeResult(cost=0.8, input_tokens=160)],
+        [
+            FakeResult(),
+            FakeResult(cost=0.8, input_tokens=160, reasoning_tokens=9),
+        ],
     )
     scb_myteam.run_agent(prompt="First task")
     scb_myteam.run_agent(prompt="Continue", session_id="native-session")
@@ -179,6 +194,9 @@ def test_resume_accounts_only_for_new_tokens_and_cost(
     assert delta["input_tokens"] == 60
     assert delta["estimated_cost"] == pytest.approx(0.3)
     assert delta["cached_input_tokens"] == 0
+    assert delta["reasoning_output_tokens"] == 7
+    assert records[0]["usage_delta"][0]["reasoning_output_tokens"] == 2
+    assert calls[0]["extra_args"][-1] != calls[1]["extra_args"][-1]
 
 
 def test_sessions_without_ids_are_charged_independently(
@@ -222,9 +240,9 @@ def test_sigterm_after_structured_result_preserves_session_output(
     assert record["result"]["output"] == {"summary": "done"}
     events = [
         json.loads(line)
-        for line in (
-            Path(workflow_request["artifacts_dir"]) / "events.jsonl"
-        ).read_text().splitlines()
+        for line in (Path(workflow_request["artifacts_dir"]) / "events.jsonl")
+        .read_text()
+        .splitlines()
     ]
     assert any(
         event["event"] == "session_result_preserved_after_sigterm"

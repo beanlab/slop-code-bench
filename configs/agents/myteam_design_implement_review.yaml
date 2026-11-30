@@ -1,6 +1,6 @@
 type: myteam
 version: "0.3.21"
-pi_version: "0.74.0"
+pi_version: "1.6.0"
 python: python
 backend: pi
 workflow_dir: configs/workflows/myteam/design_implement_review
