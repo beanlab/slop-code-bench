@@ -102,6 +102,40 @@ The workflow allows up to three review rounds; if issues remain after the last
 round, the report marks the work as not approved and includes the final
 findings. Each stage counts as a session for usage and cost accounting.
 
+## Evidence-based change workflow
+
+Select `configs/agents/myteam_evidence_based_change.yaml` to run
+[`evidence_based_change`](../../../configs/workflows/myteam/evidence_based_change/solve.py):
+
+```bash
+uv run slop-code run \
+  --agent configs/agents/myteam_evidence_based_change.yaml \
+  --model anthropic/sonnet-4.5 \
+  --problem file_backup
+```
+
+The stages are read-only inspection/design, implementation, independent
+read-only review, and final verification. Reviews must support actionable
+findings with a requirement, location, reproduction, expected/actual behavior,
+and high confidence. Ambiguities are reported separately rather than becoming
+speculative edits. Fixes resume the implementation session; verification resumes
+the original reviewer session to reduce contradictory reinterpretations.
+
+At most two fix rounds are allowed, each followed by verification. Even an
+initially clear review gets a final verification. There is no unconditional
+refactor or editing stage after verification: necessary structural improvements
+belong in the scoped implementation. The report distinguishes
+`verified_within_scope`, `unresolved`, and `unverified`; missing or malformed
+review evidence never counts as approval. These are local workflow assessments,
+not official correctness scores or benchmark progression policies.
+
+Stage handoffs stay in structured session responses. Prompts prohibit persistent
+requirements archives, agent memory, and new test scaffolding in the solution
+workspace. Agents use inline checks or temporary directories outside that
+workspace and retain evidence in their normal transcripts. They are not given
+hidden tests, evaluation feedback, or earlier checkpoint specifications. These
+are agent instructions, not additional filesystem sandbox restrictions.
+
 ## Workflow provenance and reporting
 
 The benchmark prompt template prepares `load_request()["task"]`; it is not
