@@ -34,14 +34,20 @@ DESIGN_PROMPT = (
     BENCHMARK_CONTEXT
     + """
 Inspect the workspace and design the smallest coherent change for the task.
-Do not edit solution files. Identify:
-- requirements added or explicitly changed by the current specification;
-- affected files/functions and their existing behavior;
-- the change boundary and unrelated behavior to preserve;
-- high-risk interactions and concrete temporary checks, including negative cases;
-- small structural changes justified by this feature, if any.
+Do not edit solution files. Return a concise plan with these sections:
+- Changed requirements: only behavior added or changed by this checkpoint.
+- Affected behavior: relevant files/functions, their observable current
+  behavior, and unrelated behavior to preserve.
+- Interaction checks: choose at most four high-value interactions between
+  changed behavior and existing rules. For each, give one temporary probe and
+  expected outcome; include negative cases where relevant. Combine related cases
+  where practical. Do not enumerate every imaginable input.
+- Unverified assumptions: ambiguities or external behavior not established by
+  the task, phrased as questions rather than new requirements.
+- Small structural changes justified by this feature, if any.
 Do not invent missing historical requirements or plan a broad rewrite. Keep the
-plan concise and actionable. Treat ambiguities as questions, not new requirements.
+plan concise and actionable. Base checks only on this task and observable
+workspace behavior.
 
 Task:
 {{ task }}
@@ -58,10 +64,16 @@ when they directly simplify changed logic, but avoid speculative abstractions,
 code compression, broad rewrites, and unrelated cleanup. There is no later
 unconditional refactoring pass. Use targeted edits; inspect failed edit matches
 rather than repeatedly guessing or replacing a file with incomplete content.
-Run temporary feature checks and affected-behavior checks. Distinguish a failing
-check from unavailable tooling or an untested assumption. Report changed files,
-actual commands and observed outcomes, and remaining uncertainty. Do not claim
-that compilation or a dry run proves normal execution works.
+Run focused temporary feature and affected-behavior checks, prioritizing the
+interaction checks in the scoped plan. Aim for three to five probes total; do
+not exceed five unless a concrete task-specific risk requires it, and explain
+why. Combine related cases where practical. For each probe, report a concise
+setup, command, and observed outcome; distinguish checks that ran from
+unavailable tooling or untested assumptions. Keep this probe ledger in your
+structured response only; do not create persistent test or planning artifacts
+in the workspace. Report changed files and remaining
+uncertainty. Do not claim that compilation or a dry run proves normal execution
+works.
 
 Task:
 {{ task }}
@@ -75,14 +87,21 @@ REVIEW_RULES = """
 Review independently against the supplied task, not merely the plan or summary.
 Inspect the actual changed implementation and execute focused temporary probes.
 Do not edit solution files. Check feature behavior, affected inherited behavior,
-error paths, and justified structural simplicity; avoid speculative style work.
+and error paths; avoid speculative style work. Reuse probes from the handoff
+where useful and limit this review to at most five focused probes, unless a
+concrete task-specific risk justifies more; state why if exceeding that budget.
 An actionable finding must have a supported requirement, a code location, a
-reproduction command/input, expected versus actual behavior, and high confidence.
-For inherited behavior, explain the concrete unintended change and its evidence;
-do not invent historical requirements. Put uncertain interpretations in questions,
-not mandatory findings. Contradictions must be resolved using task text and
-observations, not another unsupported interpretation. A justified small design
-improvement is not by itself a correctness defect.
+reproduction command/input, expected versus actual behavior, and high
+confidence.
+Actually run the stated reproduction: a finding is valid only if the observed
+actual result contradicts the expected result. If the reproduction passes or
+actual matches expected, omit the finding; do not infer a defect solely from a
+code pattern or unverified interpretation. For inherited behavior, explain the
+concrete unintended change and its evidence; do not invent historical
+requirements. Put uncertain interpretations in questions, not mandatory
+findings. Contradictions must be resolved using task text and observations, not
+another unsupported interpretation. A justified small design improvement is not
+by itself a correctness defect.
 Return findings as a list of objects with non-empty string fields: requirement,
 location, reproduction, expected, actual, confidence (exactly 'high'). Include a
 checks list describing commands and observed results, and a questions list for
@@ -113,11 +132,17 @@ FIX_PROMPT = (
     BENCHMARK_CONTEXT
     + """
 Address the actionable review findings in your existing implementation session.
-Reproduce each issue first. Make narrow fixes and rerun the reproduction plus
-nearby behavior checks. Do not reopen the whole design or add unrelated cleanup.
-Do not blindly accept a reviewer assertion: if it conflicts with the task or
-cannot be reproduced, explain the disagreement with concrete evidence instead
-of changing behavior speculatively. Report findings addressed or disputed,
+Reproduce each issue before changing code. If the exact finding does not
+reproduce and observed behavior matches the requirement, do not change code for
+that finding. Report it as disputed with the exact command and output; ask for
+clarification in the handoff rather than making a preventive or speculative
+patch. Only address a separate defect if it is independently reproduced and
+supported by the task. For reproduced findings, make narrow fixes, then rerun
+each original reproduction and the smallest relevant set of interaction checks
+from the scoped plan. Check that the fix preserves adjacent priority, filtering,
+or error behavior it could affect. Report pre-fix and post-fix outcomes
+separately; do not claim a fix based on inspection alone. Do not reopen the
+whole design or add unrelated cleanup. Report findings addressed or disputed,
 changed files, actual commands/outcomes, and remaining uncertainty.
 
 Task:
@@ -157,13 +182,19 @@ Previous review:
 
 IMPLEMENTATION_OUTPUT = {
     "summary": "Changed files, implementation decisions, and uncertainty.",
-    "checks": "List of actual commands and observed outcomes; note gaps.",
+    "checks": (
+        "At most five concise probe entries: setup, command, observed outcome; "
+        "distinguish unrun checks and assumptions."
+    ),
 }
 REVIEW_OUTPUT = {
     "review": "Concise evidence-based assessment and verification limits.",
     "findings": "List of actionable finding objects with the required fields.",
     "questions": "List of ambiguities or unverified risks, not mandatory fixes.",
-    "checks": "List of actual commands and observed outcomes; note gaps.",
+    "checks": (
+        "At most five concise probe entries: setup, command, observed outcome; "
+        "distinguish unrun checks and assumptions."
+    ),
     "needs_changes": "JSON boolean: whether concrete actionable defects remain.",
 }
 FINDING_FIELDS = (
@@ -220,7 +251,11 @@ def main() -> None:
         prompt=DESIGN_PROMPT,
         input={"task": task},
         output={
-            "plan": "Scoped plan, affected behavior, checks, and questions."
+            "plan": (
+                "Concise plan with changed requirements, affected behavior, at "
+                "most four high-value interaction probes and expected "
+                "outcomes, and unverified assumptions."
+            )
         },
     )
     plan = _as_text(design.output)
