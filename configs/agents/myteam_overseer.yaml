@@ -1,0 +1,20 @@
+type: myteam
+version: "0.3.21"
+pi_version: "0.74.0"
+python: python
+backend: pi
+workflow_dir: configs/workflows/myteam/overseer
+workflow_entrypoint: solve.py
+workflow_args: ["--max-delegations", "12"]
+
+# The run's --model is the overseer. Workers use this model.
+role_models:
+  worker: gpt-6-luna
+
+timeout: 7200
+idle_timeout: 600
+env: {}
+cost_limits:
+  cost_limit: 20
+  net_cost_limit: 50
+  step_limit: 0

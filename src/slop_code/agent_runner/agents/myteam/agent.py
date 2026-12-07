@@ -23,6 +23,7 @@ from slop_code.agent_runner.models import AgentSetupError
 from slop_code.agent_runner.models import AgentThreadUsage
 from slop_code.agent_runner.registry import register_agent
 from slop_code.common.llms import APIPricing
+from slop_code.common.llms import ModelCatalog
 from slop_code.common.llms import ModelDefinition
 from slop_code.common.llms import ThinkingPreset
 from slop_code.common.llms import TokenUsage
@@ -54,6 +55,10 @@ class MyTeamConfig(AgentConfigBase):
     workflow_dir: Path = Path("configs/workflows/myteam/example")
     workflow_entrypoint: str = "solve.py"
     workflow_args: list[str] = Field(default_factory=list)
+
+    # Extra models a workflow can request by role, as model config names.
+
+    role_models: dict[str, str] = Field(default_factory=dict)
     workflow_metadata: WorkflowProvenance | None = None
     timeout: int = Field(default=7200, gt=0)
     idle_timeout: int = Field(default=600, ge=0)
@@ -106,6 +111,8 @@ class MyTeamAgent(Agent):
         image: str | None = None,
         reasoning: str | None = None,
         pricing: APIPricing | None = None,
+        role_models: dict[str, str] | None = None,
+        pricing_by_model: dict[str, APIPricing] | None = None,
     ) -> None:
         super().__init__(
             agent_name="myteam",
@@ -127,6 +134,8 @@ class MyTeamAgent(Agent):
         self.model = model
         self.credential = credential
         self.reasoning = reasoning
+        self.role_models = role_models or {}
+        self.pricing_by_model = pricing_by_model or {}
         self._image = image
         self._runtime: StreamingRuntime | None = None
         self._tmp_dir: tempfile.TemporaryDirectory[str] | None = None
@@ -160,6 +169,18 @@ class MyTeamAgent(Agent):
             else thinking_preset
         )
         slug = model.get_model_slug(credential.provider)
+        role_models: dict[str, str] = {}
+        pricing_by_model = {slug: model.pricing} if model.pricing else {}
+        for role, name in config.role_models.items():
+            role_model = ModelCatalog.get(name)
+            if role_model is None:
+                raise AgentSetupError(
+                    f"Unknown model {name!r} for myteam role {role!r}"
+                )
+            role_slug = role_model.get_model_slug(credential.provider)
+            role_models[role] = f"{credential.provider}/{role_slug}"
+            if role_model.pricing is not None:
+                pricing_by_model[role_slug] = role_model.pricing
         return cls(
             config=config,
             model=f"{credential.provider}/{slug}",
@@ -169,6 +190,8 @@ class MyTeamAgent(Agent):
             image=image,
             reasoning=reasoning,
             pricing=model.pricing,
+            role_models=role_models,
+            pricing_by_model=pricing_by_model,
         )
 
     def setup(self, session: Session) -> None:
@@ -267,6 +290,11 @@ class MyTeamAgent(Agent):
             "artifacts_dir": str(root / "state/artifacts"),
             "cost_limits": self.cost_limits.model_dump(),
             "pricing": self.pricing.model_dump() if self.pricing else None,
+            "role_models": self.role_models,
+            "pricing_by_model": {
+                name: pricing.model_dump()
+                for name, pricing in self.pricing_by_model.items()
+            },
             "prior_cost": self.prior_cost,
             "timeout": self.config.timeout,
             "idle_timeout": self.config.idle_timeout,
@@ -392,7 +420,8 @@ class MyTeamAgent(Agent):
                         cache_read=int(usage.get("cached_input_tokens", 0)),
                         reasoning=int(usage.get("reasoning_output_tokens", 0)),
                     )
-                key = f"pi/{record['session_index']}"
+                label = record.get("label") or "pi"
+                key = f"{label}/{record['session_index']}"
                 self.usage_by_agent[key] = AgentThreadUsage(
                     cost=session_cost, tokens=session_tokens
                 )

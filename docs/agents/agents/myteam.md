@@ -102,6 +102,40 @@ The workflow allows up to three review rounds; if issues remain after the last
 round, the report marks the work as not approved and includes the final
 findings. Each stage counts as a session for usage and cost accounting.
 
+## Overseer workflow
+
+The overseer workflow splits the work between a read-only lead and worker sessions that write all the code.
+
+```bash
+uv run slop-code run \
+  --agent configs/agents/myteam_overseer.yaml \
+  --model openai/gpt-6.1-sol \
+  --problem file_backup
+```
+
+| Part | Model | Tools | Workspace |
+|------|-------|-------|-----------|
+| Overseer (`solve.py`) | the run's `--model` | `read,grep,find,ls,bash` | read-only, enforced by revert |
+| Worker (`delegate.py`) | `role_models.worker` | all | writable |
+
+- The overseer runs one PI session per checkpoint.
+- It delegates by running `myteam start <bundle>/workflow/delegate.py [--worker ID] "<request>"`. The command blocks until the worker finishes and prints the worker's report as JSON.
+- Each request starts a new worker (`luna-1`, `luna-2`, ...) or, with `--worker`, resumes an earlier worker's session.
+- Delegations run one at a time under a lock. `--max-delegations` in `workflow_args` caps them per checkpoint (default 12).
+
+The workflow keeps an approved copy of the workspace outside it. A delegation reverts any change since the approved copy before the worker starts, runs the worker, then approves the result. The workflow reverts again after the overseer finishes. Only worker edits survive. Environment and cache directories (`.venv`, `__pycache__`, `.pytest_cache`, ...) are not guarded.
+
+Artifacts land in `overseer/`:
+
+- `state.json` lists every delegation with its request, worker, report, changed files, and reverted overseer edits.
+- `summary.json` holds the overseer's final report and the files reverted at the end.
+
+### Role models
+
+`role_models` maps a workflow role to a model config name. The adapter passes each role's model id to the workflow in `request["role_models"]`, and `scb_myteam.role_model(request, role)` reads it. All roles use the run's provider credential.
+
+Each model is priced at its own rates from `configs/models/`. Session usage is keyed by the `label` given to `run_agent`, so the overseer appears as `sol/<n>` and workers as `luna-<k>/<n>`.
+
 ## Workflow provenance and reporting
 
 The benchmark prompt template prepares `load_request()["task"]`; it is not

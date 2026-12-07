@@ -120,6 +120,19 @@ def as_text(value: Any) -> str:
     return json.dumps(value, indent=2, sort_keys=True)
 
 
+def role_model(request: dict[str, Any], role: str) -> str:
+    """Return the model id the benchmark configured for a workflow role."""
+    model = (request.get("role_models") or {}).get(role)
+    if not model:
+        _fail(
+            request,
+            f"No model is configured for role {role!r}; set role_models "
+            "in the agent config.",
+            ValueError,
+        )
+    return model
+
+
 def needs_changes(value: Any) -> bool:
     """Read a ``needs_changes`` flag that may arrive as a bool or a string."""
     if not isinstance(value, dict):
@@ -326,7 +339,20 @@ def _token_cost(
     ) / 1_000_000
 
 
-def _native_costs(path: Path, pricing: dict[str, Any]) -> dict[str, float]:
+def _model_pricing(
+    request: dict[str, Any], model: str | None
+) -> dict[str, Any] | None:
+    """Price a model by its own rates, falling back to the run's model."""
+    by_model = request.get("pricing_by_model") or {}
+    if model is not None:
+        bare = model.rsplit("/", 1)[-1]
+        for key in (model, bare):
+            if key in by_model:
+                return by_model[key]
+    return request.get("pricing")
+
+
+def _native_costs(path: Path, request: dict[str, Any]) -> dict[str, float]:
     costs: dict[str, float] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         try:
@@ -341,6 +367,9 @@ def _native_costs(path: Path, pricing: dict[str, Any]) -> dict[str, float]:
         model = message.get("model")
         usage = message.get("usage")
         if not isinstance(model, str) or not isinstance(usage, dict):
+            continue
+        pricing = _model_pricing(request, model)
+        if not pricing:
             continue
 
         # PI's "input" excludes cache reads and writes.
@@ -365,10 +394,10 @@ def _apply_benchmark_pricing(
 
     PI prices unknown model ids at a fallback rate. Tiers apply per request,
     so costs come from the native per-message usage. Without that file the
-    session totals are priced at the standard prompt tier.
+    session totals are priced at the standard prompt tier. Each model uses
+    its own rates when the request lists them.
     """
-    pricing = request.get("pricing")
-    if not pricing:
+    if not request.get("pricing") and not request.get("pricing_by_model"):
         return
     files = (
         [native_path]
@@ -378,7 +407,7 @@ def _apply_benchmark_pricing(
     costs: dict[str, float] = {}
     if len(files) == 1:
         try:
-            costs = _native_costs(files[0], pricing)
+            costs = _native_costs(files[0], request)
         except OSError:
             costs = {}
     if not costs:
@@ -387,6 +416,9 @@ def _apply_benchmark_pricing(
         model = usage.get("model")
         if model in costs:
             usage["estimated_cost"] = costs[model]
+            continue
+        pricing = _model_pricing(request, model)
+        if not pricing:
             continue
         cached = int(usage.get("cached_input_tokens", 0))
         usage["estimated_cost"] = _token_cost(
@@ -402,8 +434,10 @@ def run_agent(**kwargs: Any) -> Any:
     """Run a headless PI session and persist its result and usage.
 
     Budgets are checked between sessions. They cannot interrupt a running
-    session at a precise token count or dollar amount.
+    session at a precise token count or dollar amount. ``label`` names the
+    session's role in usage records.
     """
+    label = kwargs.pop("label", None)
     request = load_request()
     backend = request.get("backend", "pi")
     if backend != "pi":
@@ -462,6 +496,7 @@ def run_agent(**kwargs: Any) -> Any:
         record = {
             "session_index": len(records) + 1,
             "agent": backend,
+            "label": label,
             "result": payload,
             "usage_delta": _usage_delta(payload, records, backend),
         }
