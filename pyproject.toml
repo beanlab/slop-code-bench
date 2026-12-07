@@ -64,6 +64,7 @@ dependencies = [
     "networkx[default,pydot]>=3.6.1",
     "pydot>=4.0.1",
     "scikit-learn>=1.8.0",
+    "typesafe-sdk>=0.7.6",
 ]
 
 

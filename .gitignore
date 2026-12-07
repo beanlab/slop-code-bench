@@ -225,3 +225,6 @@ dashboard/*.py[cod]
 .pi/*
 tmp/*
 reports/*
+
+# Jev gate validation artifacts
+analysis/jev_gate/

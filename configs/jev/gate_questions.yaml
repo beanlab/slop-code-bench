@@ -1,0 +1,97 @@
+# Jev gate questions. Each is asked about one checkpoint's state:
+#   spec            the checkpoint's task text
+#   code_changes    the diff the agent made this checkpoint
+#   agent_report    the agent's final message
+#   agent_commands  commands the agent ran, with exit codes and output tails
+#
+# Phrase every question so a high value means "more likely broken" or states
+# a plain fact; the fitted policy learns each question's direction.
+# Bump `version` whenever a question's wording changes.
+
+version: "v2"
+
+questions:
+  requirement_missing:
+    type: noul
+    instructions: >-
+      Does `spec` require a behavior, command, option, or output that
+      `code_changes` does not implement?
+    criteria:
+      "true": At least one requirement in `spec` has no corresponding code in `code_changes`.
+      "false": Every requirement in `spec` has corresponding code in `code_changes`.
+
+  error_case_unhandled:
+    type: noul
+    instructions: >-
+      Does `spec` describe an error case, such as invalid input, a missing
+      file, a required exit code, or a required error message, that
+      `code_changes` does not handle?
+
+  output_format_mismatch:
+    type: noul
+    instructions: >-
+      Would the output printed by the code in `code_changes` differ from the
+      exact format `spec` shows, such as field names, ordering, spacing,
+      quoting, or JSON structure?
+
+  ran_spec_examples:
+    type: noul
+    instructions: >-
+      According to `agent_commands`, did the agent run the program on the
+      examples given in `spec` and compare the output?
+
+  unresolved_failure:
+    type: noul
+    instructions: >-
+      Does `agent_commands` show a failing test, traceback, or error message
+      that no later command shows as fixed?
+
+  report_admits_gap:
+    type: noul
+    instructions: >-
+      Does `agent_report` say that something was left unimplemented, skipped,
+      simplified, assumed, or untested?
+
+  spec_difficulty:
+    type: score
+    instructions: How hard is it to implement `spec` exactly as written?
+    criteria:
+      - A small change with one or two clearly specified behaviors.
+      - Several behaviors with a few edge cases.
+      - Many interacting behaviors with precise output formats and many edge cases.
+
+  implementation_completeness:
+    type: score
+    instructions: How completely does `code_changes` implement what `spec` asks for?
+    criteria:
+      - Little or none of the spec is implemented.
+      - About half of the spec is implemented.
+      - Most of the spec is implemented, with some gaps.
+      - Every part of the spec is implemented.
+
+  rejects_valid_input:
+    type: noul
+    instructions: >-
+      Does `code_changes` add a check, validation, or error path that would
+      reject an input, option, or case that `spec` describes as valid?
+
+  partial_coverage:
+    type: noul
+    instructions: >-
+      `spec` lists several formats, languages, input kinds, or modes. Does
+      `code_changes` support only some of them?
+    criteria:
+      "true": "`code_changes` handles some listed variants but leaves out at least one."
+      "false": "`code_changes` handles every listed variant, or `spec` lists only one."
+
+  interface_mismatch:
+    type: noul
+    instructions: >-
+      Does `code_changes` use a different command name, argument name, flag,
+      file path, or input format than `spec` requires?
+
+  placeholder_logic:
+    type: noul
+    instructions: >-
+      Does `code_changes` contain stubs, TODOs, placeholder values, or
+      hard-coded results in place of the logic `spec` describes?
